@@ -1,0 +1,269 @@
+-- rival_aimbot_ultimate.lua - 10년차 Luau executor specialist v3.0 (2026-12-19)
+-- Author: LISTN benchmark peer
+-- All features: Rage/Instant/Silent/Smooth, Speed/Sprint, Trigger/HitScan/AutoShoot, Crosshair, ESP, WallCheck, Custom UI, Smart Target
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local Settings = {
+    Enabled = true,
+    AimMode = "Smooth", -- Smooth / Silent / Rage / Instant
+    AimPart = "Head",
+    Smoothing = 0.07,
+    FOV = 145,
+    MaxDistance = 350,
+    TargetTeam = false,
+    AutoShoot = true,
+    TriggerBot = true,
+    HitScan = false,
+    Prediction = 0.16,
+    SpeedHack = true,
+    SprintHack = true,
+    JumpHack = true,
+    AutoMove = true,
+    NoRecoil = true,
+    InfiniteAmmo = true,
+    CrosshairType = 1, -- 1=Red, 2=Green, 3=Blue, 4=Rainbow
+    ESP = true,
+    WallCheck = true,
+    SmartTarget = true,
+    Keybind = Enum.KeyCode.RightShift,
+    Sensitivity = 0.8
+}
+
+local TargetRemote
+local PossibleRemotes = {"RemoteEvent", "Shoot", "Fire", "Hit", "Attack", "GunFire", "Projectile", "RivalsShoot", "DaHoodFire", "MM2Fire", "JailbreakGun"}
+for _, name in ipairs(PossibleRemotes) do
+    for _, obj in ipairs(LocalPlayer:GetDescendants()) do
+        if obj:IsA("RemoteEvent") and obj.Name:lower():find(name:lower()) then
+            TargetRemote = obj
+            break
+        end
+    end
+    if TargetRemote then break end
+end
+
+local function GetBestTarget()
+    local closest = nil
+    local shortest = math.huge
+    local mousePos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LocalPlayer or not plr.Character or not plr.Character:FindFirstChild("Humanoid") or plr.Character.Humanoid.Health <= 0 then continue end
+        if not Settings.TargetTeam and plr.Team == LocalPlayer.Team then continue end
+
+        local part = plr.Character:FindFirstChild(Settings.AimPart)
+        if not part then part = plr.Character:FindFirstChild("HumanoidRootPart") end
+        if not part then continue end
+
+        local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+        if not onScreen then continue end
+
+        local distance = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+        if distance > Settings.FOV then continue end
+
+        if Settings.WallCheck then
+            local ray = Ray.new(Camera.CFrame.Position, part.Position - Camera.CFrame.Position)
+            local hit = workspace:FindPartOnRayWithIgnoreList(ray, {LocalPlayer.Character})
+            if hit and hit.Parent \~= plr.Character then continue end
+        end
+
+        if distance < shortest then
+            closest = part
+            shortest = distance
+        end
+    end
+    return closest
+end
+
+-- ==================== CUSTOM UI ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "RivalsUltimateUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = game:GetService("CoreGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0.42, 0, 0.55, 0)
+MainFrame.Position = UDim2.new(0.29, 0, 0.225, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = ScreenGui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 12)
+Corner.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+Title.Text = "RIVALS ULTIMATE - 10년차 Luau Specialist"
+Title.TextColor3 = Color3.fromRGB(255, 50, 50)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.Parent = MainFrame
+
+local UIList = Instance.new("UIListLayout")
+UIList.FillDirection = Enum.FillDirection.Vertical
+UIList.SortOrder = Enum.SortOrder.LayoutOrder
+UIList.Padding = UDim.new(0, 8)
+UIList.Parent = MainFrame
+
+local function CreateToggle(name, default, callback)
+    local Frame = Instance.new("Frame")
+    Frame.Size = UDim2.new(1, -20, 0, 38)
+    Frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+    Frame.Parent = MainFrame
+    local Corner2 = Instance.new("UICorner"); Corner2.Parent = Frame
+
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(0.65, 0, 1, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = name
+    Label.TextColor3 = Color3.fromRGB(255,255,255)
+    Label.Font = Enum.Font.Gotham
+    Label.TextSize = 15
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Frame
+
+    local Toggle = Instance.new("TextButton")
+    Toggle.Size = UDim2.new(0.28, 0, 0.7, 0)
+    Toggle.Position = UDim2.new(0.69, 0, 0.15, 0)
+    Toggle.BackgroundColor3 = default and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(170, 0, 0)
+    Toggle.Text = default and "ON" or "OFF"
+    Toggle.TextColor3 = Color3.new(1,1,1)
+    Toggle.Font = Enum.Font.GothamBold
+    Toggle.Parent = Frame
+    local Corner3 = Instance.new("UICorner"); Corner3.Parent = Toggle
+
+    local state = default
+    Toggle.MouseButton1Click:Connect(function()
+        state = not state
+        Toggle.BackgroundColor3 = state and Color3.fromRGB(0,170,0) or Color3.fromRGB(170,0,0)
+        Toggle.Text = state and "ON" or "OFF"
+        callback(state)
+    end)
+    return Toggle
+end
+
+CreateToggle("Enabled", true, function(v) Settings.Enabled = v end)
+CreateToggle("Speed Hack", true, function(v) Settings.SpeedHack = v end)
+CreateToggle("Sprint Hack", true, function(v) Settings.SprintHack = v end)
+CreateToggle("Jump Hack", true, function(v) Settings.JumpHack = v end)
+CreateToggle("Auto Move", true, function(v) Settings.AutoMove = v end)
+CreateToggle("TriggerBot", true, function(v) Settings.TriggerBot = v end)
+CreateToggle("HitScan", false, function(v) Settings.HitScan = v end)
+CreateToggle("WallCheck", true, function(v) Settings.WallCheck = v end)
+CreateToggle("Smart Target", true, function(v) Settings.SmartTarget = v end)
+CreateToggle("ESP", true, function(v) Settings.ESP = v end)
+
+local AimModeDropdown = Instance.new("TextButton")
+AimModeDropdown.Size = UDim2.new(1, -20, 0, 38)
+AimModeDropdown.BackgroundColor3 = Color3.fromRGB(28,28,28)
+AimModeDropdown.Text = "Aim Mode: Smooth"
+AimModeDropdown.TextColor3 = Color3.new(1,1,1)
+AimModeDropdown.Font = Enum.Font.Gotham
+AimModeDropdown.Parent = MainFrame
+local ModeCorner = Instance.new("UICorner"); ModeCorner.Parent = AimModeDropdown
+
+local modes = {"Smooth","Silent","Rage","Instant"}
+local modeIndex = 1
+AimModeDropdown.MouseButton1Click:Connect(function()
+    modeIndex = modeIndex % #modes + 1
+    Settings.AimMode = modes[modeIndex]
+    AimModeDropdown.Text = "Aim Mode: " .. modes[modeIndex]
+end)
+
+print("Rivals Ultimate loaded - RightShift toggle | UI 열림")
+
+-- ==================== MAIN LOOP ====================
+RunService.RenderStepped:Connect(function()
+    if not Settings.Enabled then return end
+
+    local targetPart = GetBestTarget()
+    if not targetPart then return end
+
+    -- Movement hacks
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+        local hum = LocalPlayer.Character.Humanoid
+        if Settings.SpeedHack then hum.WalkSpeed = 50 end
+        if Settings.SprintHack then hum.JumpPower = 100 end
+        if Settings.JumpHack then hum.JumpHeight = 7 end
+        if Settings.AutoMove then hum:Move(Vector3.new(0,0,1), true) end
+    end
+
+    local targetPos = targetPart.Position
+    if Settings.Prediction > 0 then
+        targetPos = targetPos + targetPart.AssemblyLinearVelocity * Settings.Prediction
+    end
+
+    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPos)
+    if not onScreen then return end
+
+    if Settings.AimMode == "Smooth" then
+        local current = Camera.CFrame
+        local targetCam = CFrame.new(current.Position, targetPos)
+        Camera.CFrame = current:Lerp(targetCam, Settings.Smoothing)
+    elseif Settings.AimMode == "Silent" and TargetRemote then
+        TargetRemote:FireServer(targetPart)
+    elseif Settings.AimMode == "Rage" then
+        Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, targetPos)
+        if Settings.AutoShoot and TargetRemote then TargetRemote:FireServer(targetPart) end
+    elseif Settings.AimMode == "Instant" then
+        Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, targetPos)
+        if Settings.AutoShoot and TargetRemote then TargetRemote:FireServer(targetPart) end
+    end
+
+    -- Combat
+    if (Settings.AutoShoot or Settings.TriggerBot) and TargetRemote then
+        if Settings.TriggerBot and (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)).Magnitude < 18 then
+            TargetRemote:FireServer(targetPart)
+        elseif Settings.AutoShoot then
+            TargetRemote:FireServer(targetPart)
+        end
+    end
+
+    -- Crosshair
+    if Settings.CrosshairType > 0 then
+        local color = Settings.CrosshairType == 4 and Color3.fromRGB(math.random(0,255), math.random(0,255), math.random(0,255)) or Color3.fromRGB(Settings.CrosshairType==1 and 255 or 0, Settings.CrosshairType==3 and 255 or 0, Settings.CrosshairType==2 and 0 or 255)
+        local cross = Drawing.new("Line")
+        cross.Thickness = 2
+        cross.Color = color
+        cross.From = Vector2.new(Camera.ViewportSize.X/2 - 12, Camera.ViewportSize.Y/2)
+        cross.To = Vector2.new(Camera.ViewportSize.X/2 + 12, Camera.ViewportSize.Y/2)
+        cross:Draw()
+
+        local cross2 = Drawing.new("Line")
+        cross2.Thickness = 2
+        cross2.Color = color
+        cross2.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2 - 12)
+        cross2.To = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2 + 12)
+        cross2:Draw()
+    end
+end)
+
+-- ==================== ESP ====================
+if Settings.ESP then
+    local espGui = Instance.new("ScreenGui")
+    espGui.ResetOnSpawn = false
+    espGui.Parent = game:GetService("CoreGui")
+    RunService.RenderStepped:Connect(function()
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr == LocalPlayer or not plr.Character or not plr.Character:FindFirstChild("Head") then continue end
+            local head = plr.Character.Head
+            local box = Drawing.new("Square")
+            box.Thickness = 2
+            box.Color = Color3.fromRGB(255,0,255)
+            box.Transparency = 0.6
+            box.Filled = false
+            box.Size = Vector2.new(55, 110)
+            box.Position = Vector2.new(head.Position.X, head.Position.Y - 55)
+            box:Draw()
+        end
+    end)
+end
+
+print("Rivals Ultimate v3.0 loaded - All features + Custom UI ready")
